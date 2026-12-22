@@ -1,0 +1,4 @@
+# T1053.005 - Scheduled task creation (Sysmon EID 1)
+index=sysmon source="*Microsoft-Windows-Sysmon/Operational" EventCode=1
+    Image="*\\schtasks.exe" CommandLine="*/create*"
+| table _time host User ParentImage Image CommandLine ProcessGuid

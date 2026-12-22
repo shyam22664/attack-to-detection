@@ -1,0 +1,35 @@
+title: Office Application Spawning Command Shell or Script Host
+id: 8a2d4e6f-1c3b-4d5a-8e7f-2b9c0d1e3a02
+status: experimental
+description: Detects Office applications launching shells or script hosts, a common result of malicious macro or attachment execution.
+references:
+    - https://attack.mitre.org/techniques/T1566/001/
+author: P. Venkata Sai Shyam
+date: 2026/12/21
+tags:
+    - attack.initial_access
+    - attack.t1566.001
+    - attack.execution
+    - attack.t1059
+logsource:
+    category: process_creation
+    product: windows
+detection:
+    selection_parent:
+        ParentImage|endswith:
+            - '\winword.exe'
+            - '\excel.exe'
+            - '\powerpnt.exe'
+            - '\outlook.exe'
+    selection_child:
+        Image|endswith:
+            - '\cmd.exe'
+            - '\powershell.exe'
+            - '\pwsh.exe'
+            - '\wscript.exe'
+            - '\cscript.exe'
+            - '\mshta.exe'
+    condition: selection_parent and selection_child
+falsepositives:
+    - Legitimate macros or add-ins that call scripts (rare, review per environment)
+level: high

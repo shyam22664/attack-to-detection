@@ -1,0 +1,42 @@
+title: Windows Failed Logon
+name: failed_logon
+id: f3b5d7e9-6a8c-4d0f-8e1b-6c4d5f7a8b06
+status: experimental
+description: Base rule matching failed Windows logons (Event ID 4625). Used by the brute-force correlation below.
+references:
+    - https://attack.mitre.org/techniques/T1110/
+author: P. Venkata Sai Shyam
+date: 2026/12/21
+tags:
+    - attack.credential_access
+    - attack.t1110
+logsource:
+    product: windows
+    service: security
+detection:
+    selection:
+        EventID: 4625
+    condition: selection
+falsepositives:
+    - Users mistyping passwords, expired service account credentials
+level: low
+---
+title: Windows Brute Force - Many Failed Logons From One Source
+id: a4c6e8f0-7b9d-4e1a-9f2c-7d5e6a8b9c07
+status: experimental
+description: Fires when 10 or more failed logons come from one source IP within 5 minutes. The failure-then-success pattern is covered in the Splunk search.
+author: P. Venkata Sai Shyam
+date: 2026/12/21
+tags:
+    - attack.credential_access
+    - attack.t1110
+correlation:
+    type: event_count
+    rules:
+        - failed_logon
+    group-by:
+        - IpAddress
+    timespan: 5m
+    condition:
+        gte: 10
+level: high

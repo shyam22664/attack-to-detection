@@ -1,0 +1,6 @@
+# T1059.001 - Encoded PowerShell (Sysmon EID 1)
+# Assumes Sysmon logs in index=sysmon with field extractions from the Splunk Add-on for Sysmon
+index=sysmon source="*Microsoft-Windows-Sysmon/Operational" EventCode=1
+    (Image="*\\powershell.exe" OR Image="*\\pwsh.exe")
+    (CommandLine="* -e *" OR CommandLine="* -enc*" OR CommandLine="* -EncodedCommand*" OR CommandLine="* -ec *")
+| table _time host User ParentImage Image CommandLine ProcessGuid ParentProcessGuid

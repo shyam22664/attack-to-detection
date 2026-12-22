@@ -1,0 +1,5 @@
+# T1566.001 - Office application spawning a shell (Sysmon EID 1)
+index=sysmon source="*Microsoft-Windows-Sysmon/Operational" EventCode=1
+    (ParentImage="*\\winword.exe" OR ParentImage="*\\excel.exe" OR ParentImage="*\\powerpnt.exe" OR ParentImage="*\\outlook.exe")
+    (Image="*\\cmd.exe" OR Image="*\\powershell.exe" OR Image="*\\pwsh.exe" OR Image="*\\wscript.exe" OR Image="*\\cscript.exe" OR Image="*\\mshta.exe")
+| table _time host User ParentImage ParentCommandLine Image CommandLine ProcessGuid ParentProcessGuid

@@ -1,0 +1,13 @@
+# T1110 - Many failed logons followed by a success from the same source (Security 4625 -> 4624)
+# Field names (Source_Network_Address, Logon_Type) depend on your Windows TA version; adjust if needed.
+index=wineventlog source="WinEventLog:Security" (EventCode=4625 OR EventCode=4624)
+| eval status=if(EventCode=4625,"fail","success")
+| where status="fail" OR (status="success" AND (Logon_Type=3 OR Logon_Type=10))
+| bin _time span=10m
+| stats count(eval(status="fail")) AS failures
+        count(eval(status="success")) AS successes
+        min(eval(if(status="fail",_time,null()))) AS first_fail
+        max(eval(if(status="success",_time,null()))) AS last_success
+        BY _time Source_Network_Address
+| where failures>=10 AND successes>=1 AND last_success>=first_fail
+| convert ctime(first_fail) ctime(last_success)

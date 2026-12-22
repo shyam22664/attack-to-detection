@@ -1,0 +1,7 @@
+# Investigation helper: rebuild the parent-child process tree around an alert (Sysmon EID 1)
+# Replace the GUID with the ProcessGuid from the alert. Run once, then repeat with each child's ProcessGuid to walk down,
+# or with the ParentProcessGuid to walk up.
+index=sysmon source="*Microsoft-Windows-Sysmon/Operational" EventCode=1 host="<HOST>"
+    (ProcessGuid="{ALERT-PROCESS-GUID}" OR ParentProcessGuid="{ALERT-PROCESS-GUID}")
+| sort 0 _time
+| table _time host User ParentImage ParentCommandLine Image CommandLine ProcessGuid ParentProcessGuid

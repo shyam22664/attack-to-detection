@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Build generated files from the source rules and samples:
+  detections/splunk/savedsearches.conf   scheduled Splunk alerts
+  detections/splunk/all_detections.spl   all six searches + timeline helper in one file
+  docs/detection_walkthroughs.md         "how we find it" walkthrough per scenario, using the sample logs
+"""
+import json, pathlib
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SPL = ROOT / "detections" / "splunk"
+samples = {e["id"]: e for e in json.loads((ROOT / "sample_logs" / "sysmon_attack_samples.json").read_text())}
+
+S = [  # stem, title, technique, tactic, severity (1-5), sigma file, sample ids, attack, look_for, pivot, verdict
+ ("01_encoded_powershell", "Encoded PowerShell Execution", "T1059.001", "Execution", "High", 4,
+  "proc_creation_win_powershell_encoded.yml", ["S01", "S01-child"],
+  "Attackers hide commands by Base64-encoding them and passing them to PowerShell with -enc, -e or -EncodedCommand.",
+  "Sysmon Event ID 1 where Image is powershell.exe or pwsh.exe and CommandLine has an encoded-command switch.",
+  "Decode the Base64 (UTF-16LE) in an offline decoder and never execute it. Check the parent process, then use `timeline_process_tree.spl` with the ProcessGuid to see what PowerShell launched (here, `whoami.exe`).",
+  "Approved admin or SCCM script: Benign True Positive, add a narrow exclusion. Payload downloads or runs unknown code: True Positive, isolate the host and escalate."),
+ ("02_office_spawn_shell", "Office Application Spawning Shell", "T1566.001", "Initial Access", "High", 4,
+  "proc_creation_win_office_spawn_shell.yml", ["S02"],
+  "A malicious attachment or macro makes Word, Excel, PowerPoint or Outlook start cmd, PowerShell or a script host.",
+  "Sysmon Event ID 1 where ParentImage is an Office program and Image is a shell or script host.",
+  "Find the document and the email that delivered it: check sender, headers and URLs (this is where PhishTrace helps). Check what the shell did next.",
+  "Approved macro template: Benign True Positive. Unknown document or external sender: True Positive, isolate and escalate."),
+ ("03_scheduled_task_persistence", "Scheduled Task Persistence", "T1053.005", "Persistence", "Medium", 3,
+  "proc_creation_win_schtasks_create.yml", ["S03"],
+  "Attackers create a scheduled task so their program runs again after a reboot or on a timer.",
+  "Sysmon Event ID 1 where Image is schtasks.exe and CommandLine contains /create.",
+  "Inspect the task's target path, hash, signature and trigger time. Targets in Public, Temp or AppData are high risk.",
+  "Vendor or browser updater: Benign True Positive. Unsigned binary in a user-writable folder: True Positive."),
+ ("04_registry_run_key", "Registry Run Key Persistence", "T1547.001", "Persistence", "Medium", 3,
+  "registry_set_win_run_key_persistence.yml", ["S04", "B03"],
+  "Attackers add a value under a Run or RunOnce key so their program starts at every logon.",
+  "Sysmon Event ID 13 where TargetObject is under CurrentVersion\\Run or RunOnce and Image is not in Program Files.",
+  "Read `Details` (the program being started), check its path, hash and signature, and who wrote the value. Compare with the benign event B03 below, which the rule filters out.",
+  "Signed enterprise installer: Benign True Positive. Unknown binary from a user folder: True Positive."),
+ ("05_lsass_access", "LSASS Memory Access", "T1003.001", "Credential Access", "Critical", 5,
+  "process_access_win_lsass_credential_access.yml", ["S05", "B04"],
+  "Credential dumping tools open the LSASS process to read passwords and hashes from memory.",
+  "Sysmon Event ID 10 where TargetImage is lsass.exe, GrantedAccess is a dump-capable mask, and SourceImage is not a known security tool.",
+  "Check whether SourceImage is a verified EDR or AV agent. Unknown binaries in Temp, Public or AppData are high priority.",
+  "Verified security agent: Benign True Positive, add it to the filter. Unknown source: True Positive, isolate the host, reset exposed credentials and escalate immediately."),
+ ("06_bruteforce_then_success", "Brute Force Followed by Success", "T1110", "Credential Access", "High", 5,
+  "win_security_failed_logon_bruteforce.yml", ["S06-01", "S06-13"],
+  "Attackers try many passwords against an account; a success after many failures suggests the password was guessed.",
+  "Windows Security Event ID 4625 repeated from one source IP, followed by 4624 for the same account (the Splunk search checks this order).",
+  "Check whether the source IP is internal or external, what the account did after the 4624 logon, and whether other accounts were also attacked.",
+  "Known scanner or stale service credential: Benign True Positive. Success after a failure burst from an unknown source: True Positive, reset the account and block the source."),
+]
+
+def read_query(stem):
+    return (SPL / f"{stem}.spl").read_text().strip()
+
+# 1. saved searches
+conf = ["# Scheduled alerts generated by scripts/build_artifacts.py. Import into the Splunk search app.\n"]
+for stem, title, tech, tactic, sev_name, sev, *_ in S:
+    lines = [l.rstrip() for l in read_query(stem).splitlines() if l.strip() and not l.lstrip().startswith("#")]
+    conf.append(f"[Attack-to-Detection - {tech} {title}]\nsearch = " + " \\\n".join(lines) +
+                f"\nenableSched = 1\ncron_schedule = */5 * * * *\ndispatch.earliest_time = -15m\ndispatch.latest_time = now\n"
+                f"alert_type = number of events\nalert_comparator = greater than\nalert_threshold = 0\n"
+                f"alert.severity = {sev}\nalert.track = 1\ndescription = {tech} {title}. See docs/mitre_coverage_matrix.md\n")
+(SPL / "savedsearches.conf").write_text("\n".join(conf))
+
+# 2. all_detections.spl
+parts = ["# All detection searches in one file. Generated by scripts/build_artifacts.py from the numbered .spl files.\n"]
+for stem, title, tech, *_ in S:
+    parts.append(f"# ===== {tech} {title} =====\n" + read_query(stem) + "\n")
+parts.append("# ===== Investigation helper: process tree timeline =====\n" + read_query("timeline_process_tree") + "\n")
+(SPL / "all_detections.spl").write_text("\n".join(parts))
+
+# 3. walkthroughs
+md = ["# How We Find It: Detection Walkthroughs\n",
+      "For each attack: what the attacker does, what the log looks like, the rule that catches it, and how I would investigate it.\n",
+      "> **Simulated data.** Every event below comes from `sample_logs/sysmon_attack_samples.json`. They are simulated "
+      "events, not captured from a real system.\n"]
+for i, (stem, title, tech, tactic, sev_name, sev, sigma, ids, attack, look, pivot, verdict) in enumerate(S, 1):
+    md.append(f"## {i}. {title} (`{tech}`, {tactic}, severity {sev_name})\n")
+    md.append(f"**What the attacker does:** {attack}\n")
+    md.append(f"**What to look for:** {look}\n")
+    for sid in ids:
+        ev = {k: v for k, v in samples[sid].items() if k not in ("id", "expected", "desc")}
+        md.append(f"**Simulated log event `{sid}`: {samples[sid]['desc']}**\n\n```json\n{json.dumps(ev, indent=2)}\n```\n")
+    md.append(f"**Detection rules:** Sigma `detections/sigma/{sigma}` | Splunk `detections/splunk/{stem}.spl`\n")
+    md.append(f"**Splunk search:**\n\n```spl\n{read_query(stem)}\n```\n")
+    md.append(f"**How to investigate:** {pivot}\n")
+    md.append(f"**Verdict guide:** {verdict}\n")
+(ROOT / "docs" / "detection_walkthroughs.md").write_text("\n".join(md))
+print("built savedsearches.conf, all_detections.spl, docs/detection_walkthroughs.md")

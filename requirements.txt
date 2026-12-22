@@ -1,0 +1,5 @@
+pyyaml>=6.0
+pysigma>=1.0
+pysigma-backend-splunk>=2.0
+pysigma-pipeline-sysmon>=2.0
+pysigma-pipeline-windows>=2.0

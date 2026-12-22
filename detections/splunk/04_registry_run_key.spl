@@ -1,0 +1,5 @@
+# T1547.001 - Run key persistence (Sysmon EID 13)
+index=sysmon source="*Microsoft-Windows-Sysmon/Operational" EventCode=13
+    (TargetObject="*\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\*" OR TargetObject="*\\Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce\\*")
+    NOT (Image="C:\\Program Files\\*" OR Image="C:\\Program Files (x86)\\*")
+| table _time host User Image TargetObject Details

@@ -1,0 +1,6 @@
+# T1003.001 - LSASS access (Sysmon EID 10)
+index=sysmon source="*Microsoft-Windows-Sysmon/Operational" EventCode=10
+    TargetImage="*\\lsass.exe"
+    GrantedAccess IN ("0x1010","0x1410","0x1438","0x143a","0x1fffff","0x1f3fff")
+    NOT SourceImage IN ("*\\wmiprvse.exe","*\\MsMpEng.exe")
+| table _time host SourceImage TargetImage GrantedAccess SourceProcessGUID

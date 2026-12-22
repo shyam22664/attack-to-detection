@@ -1,0 +1,27 @@
+title: Registry Run Key Persistence
+id: d1f3b5c7-4e6a-4b8d-8c9f-4a2b3d5e6f04
+status: experimental
+description: Detects a value written to a Run or RunOnce autostart key by a process outside Program Files.
+references:
+    - https://attack.mitre.org/techniques/T1547/001/
+author: P. Venkata Sai Shyam
+date: 2026/12/21
+tags:
+    - attack.persistence
+    - attack.t1547.001
+logsource:
+    category: registry_set
+    product: windows
+detection:
+    selection:
+        TargetObject|contains:
+            - '\Software\Microsoft\Windows\CurrentVersion\Run\'
+            - '\Software\Microsoft\Windows\CurrentVersion\RunOnce\'
+    filter_main_program_files:
+        Image|startswith:
+            - 'C:\Program Files\'
+            - 'C:\Program Files (x86)\'
+    condition: selection and not filter_main_program_files
+falsepositives:
+    - Installers that run from temp or user directories
+level: medium
